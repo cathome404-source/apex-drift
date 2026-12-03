@@ -179,6 +179,11 @@ function step(game, dt) {
       if (race.paused) stopEngine(game.audio);
     }
     if (race.paused) return;
+    // Staged screenshots (shots.js) freeze the live sim so the staged state
+    // (times, speed, drift yaw, skid marks) is exactly what the capture
+    // sees instead of coasting away during the settle. Normal play never
+    // sets race.frozen.
+    if (race.frozen) return;
     const drive = getDriveInput(input);
     const events = stepRace(race, drive, dt);
     handleRaceEvents(game, events);

@@ -423,6 +423,7 @@ export function createRenderer(canvas) {
 
   function drawHUD(view) {
     const { race, hud } = view;
+    const finished = race.phase === 'finished';
     ctx.textBaseline = 'alphabetic';
     // Top-left: lap, position, times.
     panel(14, 14, 250, 108);
@@ -441,9 +442,11 @@ export function createRenderer(canvas) {
     ctx.textAlign = 'left';
     ctx.fillStyle = '#cfe3cf';
     ctx.font = '15px sans-serif';
-    ctx.fillText(`Lap  ${hud.currentLap}`, 28, 74);
+    ctx.fillText(finished ? `Total  ${fmtTime(race.raceTime)}` : `Lap  ${hud.currentLap}`, 28, 74);
     ctx.fillText(`Best  ${hud.bestLap}`, 28, 98);
-    // Top-right: speed.
+    // Top-right: speed (hidden on the results screen — the race is over,
+    // a live speed readout there is meaningless).
+    if (!finished) {
     panel(W - 224, 14, 210, 108);
     ctx.textAlign = 'right';
     ctx.fillStyle = '#fff';
@@ -466,6 +469,7 @@ export function createRenderer(canvas) {
     ctx.font = '13px sans-serif';
     ctx.textAlign = 'left';
     ctx.fillText(hud.muted ? 'MUTED  ·  M to unmute' : 'M mute · P pause', barX, 110);
+    }
     // Bottom-right: minimap.
     drawMinimap(W - 234, H - 164, 220, 150, race.cars);
     // Bottom-left: controls hint.
@@ -473,8 +477,9 @@ export function createRenderer(canvas) {
     ctx.fillStyle = 'rgba(255,255,255,0.85)';
     ctx.font = '14px sans-serif';
     ctx.fillText('WASD / Arrows drive  ·  Space drift  ·  R restart', 16, H - 16);
-    // Centre flash.
-    if (view.flash) {
+    // Centre flash (never over the results screen — the race clock stops
+    // there, so a flash would sit stuck behind the panel forever).
+    if (view.flash && !finished) {
       const big = view.flash === 'FINISH!' || view.flash === 'GO!';
       ctx.textAlign = 'center';
       ctx.font = `bold ${big ? 64 : 44}px sans-serif`;
@@ -609,9 +614,12 @@ export function createRenderer(canvas) {
 
   function fmtTime(t) {
     if (t === null || t === undefined || !Number.isFinite(t)) return '--:--.---';
-    const m = Math.floor(t / 60);
-    const s = Math.floor(t % 60);
-    const ms = Math.floor((t - Math.floor(t)) * 1000);
+    // Same rounding as state.formatTime: floor shows 1 ms short for
+    // float-stored values like 14.51 / 45.3.
+    const totalMs = Math.round(t * 1000);
+    const m = Math.floor(totalMs / 60000);
+    const s = Math.floor((totalMs % 60000) / 1000);
+    const ms = totalMs % 1000;
     return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(ms).padStart(3, '0')}`;
   }
 

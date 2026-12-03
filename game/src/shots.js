@@ -5,7 +5,7 @@
 // (import this module from game/index.html; it never runs without the param).
 // Written fresh from SPEC.md. Plain ES module, no dependencies.
 import { GAME, CAR } from './config.js';
-import { PHASES, resetRace, buildResults, setFlash } from './state.js';
+import { PHASES, resetRace, buildResults, setFlash, computePositions } from './state.js';
 import { pointAtDistance, gatePosition } from './world.js';
 
 const LAPS = GAME.laps;
@@ -28,9 +28,9 @@ function placeCar(car, world, frac, speedKmh) {
   return p;
 }
 
-function lapTimesFor(car, times) {
+function lapTimesFor(car, times, lapStart) {
   car.lapTimes = [...times];
-  car.lapStart = 0;
+  car.lapStart = lapStart;
 }
 
 export function stageShot(name, game) {
@@ -44,6 +44,7 @@ export function stageShot(name, game) {
   race.muted = true; // screenshots must not need audio
   race.paused = false;
   race.flash = null;
+  race.frozen = false; // staging sets it true only for frozen shots
 
   if (name === 'cover') {
     // Grid at the gantry, countdown lights red, LAP 1/3, speed 0.
@@ -62,85 +63,117 @@ export function stageShot(name, game) {
     game.camera.x = player.x + Math.cos(player.angle) * 90 - GAME.viewWidth / 2;
     game.camera.y = player.y + Math.sin(player.angle) * 90 - GAME.viewHeight / 2;
   } else if (name === 'corner') {
-    // Hairpin (apex ~0.487 of the lap): player drifting, rival just ahead.
+    // Hairpin (apex ~0.487 of the lap): player mid-drift, frozen so the
+    // staged yaw, speed and times survive the settle exactly.
+    // Coherent times: lap 1 14.320, now 7.500 into lap 2 (best 14.320).
     race.phase = PHASES.RACING;
-    race.raceTime = 96.4;
+    race.frozen = true;
+    race.raceTime = 14.32 + 7.5;
     player.lapsDone = 1;
     player.lap = 2;
     player.nextGate = 2;
-    lapTimesFor(player, [78.42]);
-    placeCar(player, world, 0.468, 205); // staged hot so ~180 km/h survives the settle coast
-    player.angle += 0.22; // slid sideways into the drift — small enough that the
-    // short settle carries the car across the asphalt, not off it onto the
-    // grass (grass caps speed hard and the shot would read ~50 km/h).
-    // Start the player toward the inside of the hairpin so the drift slide
-    // carries it across the track (nose in, tail out) instead of straight
-    // off the outside edge: the centre of the turn is on the side the
-    // tangent rotates toward, sampled a little further along the lap.
+    lapTimesFor(player, [14.32], 14.32);
     const pp = pointAtDistance(0.468 * world.totalLength);
     const ahead = pointAtDistance((0.468 + 0.012) * world.totalLength);
     let dA = ahead.angle - pp.angle;
     while (dA > Math.PI) dA -= 2 * Math.PI;
     while (dA < -Math.PI) dA += 2 * Math.PI;
-    const inside = pp.angle + (dA > 0 ? Math.PI / 2 : -Math.PI / 2);
-    player.x += Math.cos(inside) * 35;
-    player.y += Math.sin(inside) * 35;
+    const turnDir = dA > 0 ? 1 : -1;
+    placeCar(player, world, 0.468, 180); // exact 180 km/h, frozen
+    // Hard drift yaw: nose rotated toward the inside of the turn while the
+    // velocity still runs along the track tangent, so the car sits visibly
+    // sideways to its direction of travel.
+    player.angle += turnDir * 0.55;
+    // Start the player just inside the hairpin so the yawed car stays
+    // clearly on the asphalt, not beached against the inside tyre stack.
+    const inside = pp.angle + turnDir * Math.PI / 2;
+    player.x += Math.cos(inside) * 12;
+    player.y += Math.sin(inside) * 12;
     player.drifting = true;
     player.skidding = true;
-    // Fresh skid marks trailing back along the racing line.
-    for (let i = 1; i <= 26; i++) {
+    // Fresh skid trail from the PLAYER's own rear wheels: starts at the
+    // rear axle and curves back onto the racing line behind the car, so
+    // the marks read as the player's drift, not a rival's.
+    const rx = player.x - Math.cos(player.angle) * 23;
+    const ry = player.y - Math.sin(player.angle) * 23;
+    for (let i = 0; i <= 30; i++) {
       const q = pointAtDistance((0.468 - i * 0.0016) * world.totalLength);
-      game.particles.addSkid(q.x, q.y, q.angle + 0.3);
+      const w = Math.min(1, i / 6);
+      const mx = rx + (q.x - rx) * w;
+      const my = ry + (q.y - ry) * w;
+      const ma = pp.angle + (q.angle - pp.angle) * w;
+      // Two passes, slightly offset across the mark, so the trail reads
+      // as dark tyre lines at judge size.
+      game.particles.addSkid(mx - Math.sin(ma) * 3, my + Math.cos(ma) * 3, ma);
+      game.particles.addSkid(mx + Math.sin(ma) * 3, my - Math.cos(ma) * 3, ma);
     }
     // Rival just ahead, on the racing line out of the hairpin.
     placeCar(cars[1], world, 0.502, 165);
     cars[1].lapsDone = 1;
     cars[1].lap = 2;
     cars[1].nextGate = 2;
-    lapTimesFor(cars[1], [79.1]);
-    placeCar(cars[2], world, 0.44, 150);
+    lapTimesFor(cars[1], [14.61], 14.61);
+    // Rivals behind, shifted off the centre line so the player's skid
+    // trail passes beside them instead of under them.
+    placeCar(cars[2], world, 0.43, 150);
     cars[2].lapsDone = 1;
     cars[2].lap = 2;
-    placeCar(cars[3], world, 0.415, 148);
+    lapTimesFor(cars[2], [14.85], 14.85);
+    cars[2].x += -Math.sin(cars[2].angle) * 22;
+    cars[2].y += Math.cos(cars[2].angle) * 22;
+    placeCar(cars[3], world, 0.405, 148);
     cars[3].lapsDone = 1;
     cars[3].lap = 2;
-    // Dust at the grass edge where the player ran wide.
-    for (let i = 0; i < 5; i++) game.particles.addDust(player.x + 30 + i * 8, player.y + 46);
+    lapTimesFor(cars[3], [15.02], 15.02);
+    cars[3].x += Math.sin(cars[3].angle) * 22;
+    cars[3].y += -Math.cos(cars[3].angle) * 22;
+    computePositions(race.cars); // player 2nd, rival ahead 1st
     game.camera.x = player.x + Math.cos(player.angle) * 90 - GAME.viewWidth / 2;
     game.camera.y = player.y + Math.sin(player.angle) * 90 - GAME.viewHeight / 2;
   } else if (name === 'finish') {
-    // Player just past the checkered line on the final lap, FINISH! + confetti.
+    // Player crossing the checkered line on the final lap, FINISH! + confetti.
+    // Coherent times: laps 14.320 / 13.980 banked, now 13.400 into lap 3
+    // (best 13.980); player 1st at the line.
     race.phase = PHASES.RACING;
-    race.raceTime = 232.8;
+    race.frozen = true;
+    race.raceTime = 14.32 + 13.98 + 13.4;
     player.lapsDone = 2;
     player.lap = 3;
     player.nextGate = 0;
-    lapTimesFor(player, [76.9, 75.4]);
-    placeCar(player, world, 0.012, 200); // staged hot so the crossing still reads fast at capture
+    lapTimesFor(player, [14.32, 13.98], 28.3);
+    placeCar(player, world, 0.998, 181); // nose on the line, exact 181 km/h
     game.particles.burstConfetti(player.x, player.y - 20);
     game.particles.burstConfetti(player.x + 40, player.y + 10);
     setFlash(race, 'FINISH!', 999);
     race.flash.until = race.raceTime + 999;
-    placeCar(cars[1], world, 0.985, 140);
+    // Rivals behind the player on lap 3, approaching the line.
+    placeCar(cars[1], world, 0.972, 165);
     cars[1].lapsDone = 2;
     cars[1].lap = 3;
-    placeCar(cars[2], world, 0.96, 135);
+    lapTimesFor(cars[1], [14.61, 14.23], 28.84);
+    placeCar(cars[2], world, 0.95, 160);
     cars[2].lapsDone = 2;
     cars[2].lap = 3;
-    placeCar(cars[3], world, 0.94, 130);
+    lapTimesFor(cars[2], [14.85, 14.51], 29.36);
+    placeCar(cars[3], world, 0.928, 155);
     cars[3].lapsDone = 2;
     cars[3].lap = 3;
+    lapTimesFor(cars[3], [15.02, 14.98], 30.0);
+    computePositions(race.cars); // player 1st: furthest along lap 3
     game.camera.x = player.x + Math.cos(player.angle) * 90 - GAME.viewWidth / 2;
     game.camera.y = player.y + Math.sin(player.angle) * 90 - GAME.viewHeight / 2;
   } else if (name === 'results') {
     // Finished race, player 1st: standings, total, best lap, per-lap times.
+    // Coherent times: laps 14.320 / 13.980 / 13.580, total 41.880, best
+    // 13.580. Every rival's laps sum to its total, all totals above the
+    // player's, so the standings and the per-lap rows agree.
     race.phase = PHASES.FINISHED;
-    race.raceTime = 228.6;
+    race.raceTime = 41.88;
     const finals = [
-      { car: cars[0], total: 228.6, laps: [76.9, 75.4, 76.3] },
-      { car: cars[1], total: 231.2, laps: [77.5, 76.1, 77.6] },
-      { car: cars[2], total: 234.8, laps: [78.2, 77.9, 78.7] },
-      { car: cars[3], total: 238.4, laps: [79.0, 79.1, 80.3] },
+      { car: cars[0], total: 41.88, laps: [14.32, 13.98, 13.58] },
+      { car: cars[1], total: 43.2, laps: [14.61, 14.23, 14.36] },
+      { car: cars[2], total: 44.1, laps: [14.85, 14.51, 14.74] },
+      { car: cars[3], total: 45.3, laps: [15.02, 14.98, 15.3] },
     ];
     for (const f of finals) {
       f.car.finished = true;

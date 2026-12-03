@@ -365,9 +365,13 @@ export function currentLapTime(car, raceTime) {
 
 export function formatTime(t) {
   if (t === null || t === undefined || !Number.isFinite(t)) return '--:--.---';
-  const m = Math.floor(t / 60);
-  const s = Math.floor(t % 60);
-  const ms = Math.floor((t - Math.floor(t)) * 1000);
+  // Round the total milliseconds first: flooring the fractional part
+  // shows 1 ms short for values like 14.51 / 45.3 (binary float stores
+  // them as ...509999), e.g. "00:14.509" for a 14.510 lap.
+  const totalMs = Math.round(t * 1000);
+  const m = Math.floor(totalMs / 60000);
+  const s = Math.floor((totalMs % 60000) / 1000);
+  const ms = totalMs % 1000;
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(ms).padStart(3, '0')}`;
 }
 
