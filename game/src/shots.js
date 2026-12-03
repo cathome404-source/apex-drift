@@ -70,7 +70,21 @@ export function stageShot(name, game) {
     player.nextGate = 2;
     lapTimesFor(player, [78.42]);
     placeCar(player, world, 0.468, 205); // staged hot so ~180 km/h survives the settle coast
-    player.angle += 0.55; // slid sideways into the drift
+    player.angle += 0.22; // slid sideways into the drift — small enough that the
+    // short settle carries the car across the asphalt, not off it onto the
+    // grass (grass caps speed hard and the shot would read ~50 km/h).
+    // Start the player toward the inside of the hairpin so the drift slide
+    // carries it across the track (nose in, tail out) instead of straight
+    // off the outside edge: the centre of the turn is on the side the
+    // tangent rotates toward, sampled a little further along the lap.
+    const pp = pointAtDistance(0.468 * world.totalLength);
+    const ahead = pointAtDistance((0.468 + 0.012) * world.totalLength);
+    let dA = ahead.angle - pp.angle;
+    while (dA > Math.PI) dA -= 2 * Math.PI;
+    while (dA < -Math.PI) dA += 2 * Math.PI;
+    const inside = pp.angle + (dA > 0 ? Math.PI / 2 : -Math.PI / 2);
+    player.x += Math.cos(inside) * 35;
+    player.y += Math.sin(inside) * 35;
     player.drifting = true;
     player.skidding = true;
     // Fresh skid marks trailing back along the racing line.
@@ -166,7 +180,8 @@ function autoStage() {
     if (game && stageShot(shot, game)) {
       setTimeout(() => {
         window.__shotReady = true;
-      }, 600);
+      }, 250); // settle: a few frames is enough; longer lets the live sim
+      // coast staged cars off the track before the capture lands.
       return;
     }
     if (++tries < 100) setTimeout(tick, 50);
