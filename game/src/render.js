@@ -91,6 +91,25 @@ export function createRenderer(canvas) {
   });
   const stacks = tyreStacks();
 
+  // Speed lines: seeded streaks near the screen edges, visible only at
+  // high speed (see drawSpeedLines). Positions are normalised screen
+  // coords in the outer band, so they never cross the car at centre.
+  const speedStreaks = [];
+  {
+    let guard = 0;
+    while (speedStreaks.length < 30 && guard++ < 500) {
+      const nx = rng.next();
+      const ny = rng.next();
+      if (Math.abs(nx - 0.5) < 0.30 && Math.abs(ny - 0.5) < 0.26) continue;
+      speedStreaks.push({
+        nx, ny,
+        len: 60 + rng.next() * 80,
+        wob: (rng.next() - 0.5) * 0.36,
+        a: 0.12 + rng.next() * 0.16,
+      });
+    }
+  }
+
   function drawGrass(view) {
     const x0 = view.camera.x - 40;
     const y0 = view.camera.y - 40;
@@ -317,6 +336,48 @@ export function createRenderer(canvas) {
       ctx.restore();
     }
     ctx.globalAlpha = 1;
+  }
+
+  function drawSpeedLines(view) {
+    // Thin streaks at the screen edges, only while the player is fast.
+    // They follow the car's true velocity direction (not its nose — the
+    // car yaws sideways while drifting), fade in above ~150 km/h, and
+    // sit behind the HUD, so they never cover the speed readout or the car.
+    const { race, hud } = view;
+    if (race.phase !== 'racing') return;
+    const speed = hud.speedKmh || 0;
+    const f = clamp((speed - 150) / 40, 0, 1);
+    if (f <= 0) return;
+    const player = race.cars[0];
+    const sp = Math.hypot(player.vx, player.vy);
+    if (sp < 1) return;
+    const dir = Math.atan2(player.vy, player.vx);
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (const s of speedStreaks) {
+      const a = dir + s.wob;
+      const ux = Math.cos(a);
+      const uy = Math.sin(a);
+      const len = s.len * (0.7 + 0.6 * f);
+      const cx = s.nx * W;
+      const cy = s.ny * H;
+      const x0 = cx - ux * len / 2;
+      const y0 = cy - uy * len / 2;
+      const x1 = cx + ux * len / 2;
+      const y1 = cy + uy * len / 2;
+      const g = ctx.createLinearGradient(x0, y0, x1, y1);
+      const peak = (s.a * f).toFixed(3);
+      g.addColorStop(0, 'rgba(255,255,255,0)');
+      g.addColorStop(0.5, `rgba(255,255,255,${peak})`);
+      g.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.strokeStyle = g;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   function drawCar(car) {
@@ -650,6 +711,8 @@ export function createRenderer(canvas) {
     glow.addColorStop(1, 'rgba(255,242,190,0)');
     ctx.fillStyle = glow;
     ctx.fillRect(0, 0, W, H);
+    // Speed streaks (screen space, behind the HUD).
+    drawSpeedLines(view);
     if (race.phase === 'title') {
       drawTitle(view);
       return;
