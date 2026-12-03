@@ -4,7 +4,7 @@
 // Run: mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 // (Outside the grader, MAKEFUN_OUTPUT_DIR stands in for /output.)
 // Erasable TypeScript, Node 22 only: `node main.ts`, no flags, no install.
-import { cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier } from './vendor/makefun-game.ts';
@@ -13,9 +13,14 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)));
 const outDir = resolve(process.env.MAKEFUN_OUTPUT_DIR ?? '/output');
 
 // Start from an empty output directory so a stale file from an earlier
-// run can never leak into the hand-in.
-rmSync(outDir, { recursive: true, force: true });
+// run can never leak into the hand-in. Clear only the entries INSIDE
+// outDir — never outDir itself: in the grader /output is a mount point
+// the program may write into but not remove (rmSync on it throws EACCES
+// and the run exits 1).
 mkdirSync(outDir, { recursive: true });
+for (const entry of readdirSync(outDir)) {
+  rmSync(join(outDir, entry), { recursive: true, force: true });
+}
 
 // The playable game (static files only) and its screenshots.
 cpSync(join(repoRoot, 'game'), join(outDir, 'game'), { recursive: true });
