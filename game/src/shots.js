@@ -47,19 +47,51 @@ export function stageShot(name, game) {
   race.frozen = false; // staging sets it true only for frozen shots
 
   if (name === 'cover') {
-    // Grid at the gantry, countdown lights red, LAP 1/3, speed 0.
-    race.phase = PHASES.COUNTDOWN;
-    race.countdown = 3;
-    race.countdownShown = 3;
-    race.raceTime = 0;
-    for (const car of cars) {
-      car.vx = 0;
-      car.vy = 0;
-      car.speed = 0;
-      car.lap = 1;
-      car.lapsDone = 0;
-      car.nextGate = 1;
+    // Race IN MOTION on the main straight, 3.2 s into lap 1: the player
+    // (168 km/h, inside line, overtaking) chases the blue rival ahead,
+    // launch wheelspin marks trailing back to the line, the gantry and
+    // the main stand in frame. Frozen so the staged state survives the
+    // settle exactly. LAP 1/3, 2nd/4, speed lines live at 168 km/h.
+    race.phase = PHASES.RACING;
+    race.frozen = true;
+    race.raceTime = 3.2;
+    player.lapsDone = 0;
+    player.lap = 1;
+    player.nextGate = 1;
+    lapTimesFor(player, [], 0);
+    placeCar(player, world, 0.03, 168);
+    // Inside (infield) line: offset toward the north side of the straight.
+    player.x += Math.sin(player.angle) * 18;
+    player.y += -Math.cos(player.angle) * 18;
+    // Launch wheelspin trail: skid marks from the player's rear axle back
+    // along the straight to just past the start line.
+    const pp = pointAtDistance(0.03 * world.totalLength);
+    const rx = player.x - Math.cos(player.angle) * 23;
+    const ry = player.y - Math.sin(player.angle) * 23;
+    for (let i = 0; i <= 24; i++) {
+      const q = pointAtDistance((0.03 - i * 0.0011) * world.totalLength);
+      const w = Math.min(1, i / 6);
+      const mx = rx + (q.x - rx) * w;
+      const my = ry + (q.y - ry) * w;
+      const ma = pp.angle + (q.angle - pp.angle) * w;
+      game.particles.addSkid(mx - Math.sin(ma) * 3, my + Math.cos(ma) * 3, ma);
+      game.particles.addSkid(mx + Math.sin(ma) * 3, my - Math.cos(ma) * 3, ma);
     }
+    // Blue rival ahead on the racing line; yellow closing from behind;
+    // purple further back.
+    placeCar(cars[1], world, 0.042, 155);
+    cars[1].lapsDone = 0;
+    cars[1].lap = 1;
+    lapTimesFor(cars[1], [], 0);
+    placeCar(cars[2], world, 0.016, 172);
+    cars[2].lapsDone = 0;
+    cars[2].lap = 1;
+    lapTimesFor(cars[2], [], 0);
+    placeCar(cars[3], world, 0.008, 160);
+    cars[3].lapsDone = 0;
+    cars[3].lap = 1;
+    lapTimesFor(cars[3], [], 0);
+    computePositions(race.cars); // player 2nd: blue ahead, two behind
     game.camera.x = player.x + Math.cos(player.angle) * 90 - GAME.viewWidth / 2;
     game.camera.y = player.y + Math.sin(player.angle) * 90 - GAME.viewHeight / 2;
   } else if (name === 'corner') {
